@@ -1,32 +1,92 @@
 
-name: Build Minecraft JAR
+name: Universal Minecraft Mod Builder
 
 on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '21'
 
-      - name: Build JAR
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Prepare Workspace
+        run: mkdir -p output extracted
+
+      - name: Find and Build All ZIP Sources
+        shell: bash
         run: |
-          chmod +x gradlew
-          ./gradlew build
+          shopt -s nullglob
+          zips=( *.zip )
 
-      - name: Upload JAR
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "Tidak ada file ZIP!"
+            exit 1
+          fi
+
+          for zipfile in "${zips[@]}"; do
+            echo "================================"
+            echo "Building: $zipfile"
+
+            name="${zipfile%.zip}"
+            folder="extracted/$name"
+
+            mkdir -p "$folder"
+            unzip -q "$zipfile" -d "$folder"
+
+            build_file=$(find "$folder" -type f \
+              \( -name build.gradle -o -name build.gradle.kts \) \
+              -print -quit)
+
+            if [ -z "$build_file" ]; then
+              echo "Gradle project tidak ditemukan: $zipfile"
+              continue
+            fi
+
+            project_dir=$(dirname "$build_file")
+
+            echo "Project: $project_dir"
+
+            if [ -f "$project_dir/gradlew" ]; then
+              chmod +x "$project_dir/gradlew"
+              "$project_dir/gradlew" -p "$project_dir" build
+            else
+              gradle -p "$project_dir" build
+            fi
+
+            mkdir -p "output/$name"
+
+            find "$project_dir/build/libs" -maxdepth 1 \
+              -type f -name "*.jar" \
+              ! -name "*-sources.jar" \
+              ! -name "*-javadoc.jar" \
+              -exec cp {} "output/$name/" \;
+
+            echo "Selesai: $name"
+          done
+
+      - name: Upload All JAR Files
         uses: actions/upload-artifact@v4
         with:
-          name: Minecraft-JAR
-          path: build/libs/*.jar
+          name: Minecraft-Mods-JAR
+          path: output/**/*.jar
+          if-no-files-found: error
+          compression-level: 0

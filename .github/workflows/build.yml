@@ -1,4 +1,11 @@
 
+      - name: Remove BOM from Gradle files
+        shell: bash
+        run: |
+          find extracted -type f \
+            \( -name "*.gradle" -o -name "*.gradle.kts" \) \
+            -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
+          
 name: Universal Minecraft Mod Builder
 
 on:
